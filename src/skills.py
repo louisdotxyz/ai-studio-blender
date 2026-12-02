@@ -27,9 +27,10 @@ INSTALLED = ".installed.json"
 ACTIVE = ".active.json"   # the checked skills, kept between Blender sessions
 # In the chat's skill row also when an older copy of the file says only studio_tab (2.1: no
 # Claude line in the Light and Material tabs any more, these skills are used from the chat).
-IN_CHAT = {"camera", "light", "material"}
-# Never in the skill row, they come by themselves (cut: in the Video Editor's chat).
-HIDDEN = {"cut"}
+IN_CHAT = {"material"}
+# Never in the skill row, they come by themselves (cut: in the Video Editor's chat; camera, light, mockup:
+# taken out of the row in 4.39.3, Claude still gets them when you write from their tab).
+HIDDEN = {"cut", "camera", "light", "mockup", "mockup-match"}
 # Earlier shipped versions (sha1 of the file): a copy the user never changed gets the new text.
 UPGRADES = {"sort": {"b35e76dbacdeb8cbbbf0f5eb0167c16a63492077"},
             "cad": {"e7b3d80ae27d22995023a36ddcaab3b3761f1b97"},
