@@ -8,7 +8,7 @@
       "id": "AI_Studio",
       "name": "AI Studio",
       "tagline": "Part of ID Toolkit: render, CAD hand-over and a Claude chat",
-      "version": "4.39.2",
+      "version": "4.39.3",
       "type": "add-on",
       "maintainer": "louisdotxyz",
       "license": [
@@ -30,9 +30,9 @@
         "macos-arm64",
         "macos-x64"
       ],
-      "archive_url": "./AI_Studio-4.39.2.zip",
-      "archive_size": 734730,
-      "archive_hash": "sha256:7ff96238c64c72c384999f559f7c0918b1127e384a1751e3f326f4a1d4f93f2f"
+      "archive_url": "./AI_Studio-4.39.3.zip",
+      "archive_size": 734788,
+      "archive_hash": "sha256:e0e4ef8e2f76f0a2d00f6c2679d7e83a4301814e2096c269e3901ab56307d19a"
     }
   ]
 }
