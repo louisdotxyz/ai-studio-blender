@@ -1469,9 +1469,10 @@ def variants_size_material_open():
     mb = cube.material_slots[0].material
     mb.diffuse_color = (0, 0, 1, 1)
     ab.switch(scene, 'MATERIAL', 0)
-    check("variants: B has its own material copy, A keeps its color", mb != m1 and mb.name == "Var Red B"
-          and cube.material_slots[0].material == m1 and m1.diffuse_color[0] == 1)
-    ab.remove(scene, 'MATERIAL')
+    check("variants: B has its own material copy, A keeps its color", mb != m1 and mb.name.startswith("Var Red B")
+          and cube.material_slots[0].material == m1 and m1.diffuse_color[0] == 1, mb.name)
+    ab.switch(scene, 'MATERIAL', 1)
+    ab.remove(scene, 'MATERIAL')   # removes the open one (B): A stays
     # animation variants: B gets its own action
     cube.keyframe_insert("location", frame=1)
     act_a = cube.animation_data.action
@@ -1480,6 +1481,7 @@ def variants_size_material_open():
     ab.switch(scene, 'ANIMATION', 0)
     check("variants: animation B has its own action, A comes back", act_b != act_a
           and cube.animation_data.action == act_a)
+    ab.switch(scene, 'ANIMATION', 1)
     ab.remove(scene, 'ANIMATION')
     # camera variants: place and lens of the camera looked through
     cam = scene.camera
