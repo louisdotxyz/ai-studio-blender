@@ -858,7 +858,7 @@ class STUDIO_Settings(PropertyGroup):
         get=hdri.get_strength, set=hdri.set_strength, options=set(),
     )
     world_rotation: FloatProperty(
-        name="Rotation", description="Rotation of the HDRI around the vertical axis",
+        name="Rotation Z", description="Turns the World (HDRI, image or sky) around the vertical axis",
         subtype='ANGLE', get=hdri.get_rotation, set=hdri.set_rotation, options=set(),
     )
     # For the per-camera resolution (see sync.py)

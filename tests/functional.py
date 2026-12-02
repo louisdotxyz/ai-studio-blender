@@ -406,6 +406,17 @@ def environment_tab():
           and all(o.data.type == 'AREA' for o in created))
     lt.clear_slot(5)
     check("slot emptied", lt.slots()[4] is None)
+    hd = mod("studio.hdri")
+    keep_world = scene.world
+    w = bpy.data.worlds.new("Rot Test World")
+    w.use_nodes = True
+    w.node_tree.nodes.new('ShaderNodeTexEnvironment')
+    scene.world = w
+    rs.world_rotation = 1.0
+    check("World Z rotation also for a World with its own environment texture",
+          hd.can_rotate(scene) and abs(rs.world_rotation - 1.0) < 1e-4)
+    scene.world = keep_world
+    bpy.data.worlds.remove(w)
     rs.light_level = 0.0
     created = api.light_setup(lt.BUILTIN_PRESETS["3-Point"], save=False)
     key, fill = created[0], created[1]

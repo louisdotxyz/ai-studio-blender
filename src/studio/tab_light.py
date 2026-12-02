@@ -266,15 +266,11 @@ class STUDIO_OT_hdri_favorite(Operator):
 class STUDIO_OT_hdri_refresh(Operator):
     bl_idname = "studio.hdri_refresh"
     bl_label = "Refresh"
-    bl_description = "Read the HDRI folder again and copy new BlenderKit HDRIs into it"
+    bl_description = "Read the HDRI folder again (only your own HDRIs are listed, nothing is added by itself)"
 
     def execute(self, context):
         p = runner.prefs(context)
-        folder = p.hdri_folder if p else ""
-        copied = hdri.import_blenderkit(folder, wait=True)
-        hdri.scan(folder)
-        if copied:
-            self.report({'INFO'}, "%d HDRI(s) from BlenderKit added" % copied)
+        hdri.scan(p.hdri_folder if p else "")
         return {'FINISHED'}
 
 
@@ -571,6 +567,20 @@ class STUDIO_MT_light_slot_edit(Menu):
                     op.index, op.action = i, "CLEAR"
 
 
+def _world_icon(scene, path):
+    """Small preview of the World: the HDRI file, else the image of its environment texture."""
+    if path:
+        return hdri.preview_icon(path)
+    image = hdri.world_image(scene)
+    if image is not None:
+        try:
+            image.preview_ensure()
+            return image.preview.icon_id
+        except Exception:
+            return 0
+    return 0
+
+
 def draw_overall(layout, scene):
     """The World under the head (the presets are in the head's menu)."""
     from . import keys
@@ -585,10 +595,14 @@ def draw_overall(layout, scene):
     keys.button(row, 'WORLD')
     path = hdri.current_path(scene)
     name = {'STUDIO': "Studio", 'SKY': "Sky"}.get(rs.world_mode) or (hdri.display_name(path) if path else "")
-    if name:
+    icon = _world_icon(scene, path)
+    if name or icon:
         sub = row.row(align=True)
         sub.active = False
-        sub.label(text=name, translate=rs.world_mode != 'IMAGE')
+        if icon:
+            sub.label(text=name, translate=False, icon_value=icon)
+        else:
+            sub.label(text=name, translate=rs.world_mode != 'IMAGE')
     if path:
         power = row.row(align=True)
         power.ui_units_x = 4.5
@@ -603,7 +617,7 @@ def draw_overall(layout, scene):
     else:
         _draw_world(box, scene, rs)
     col = box.column(align=True)
-    if rs.world_mode == 'STUDIO' and path:
+    if rs.world_mode != 'IMAGE' and hdri.can_rotate(scene):   # IMAGE: in _draw_world
         col.prop(rs, "world_rotation")
     env_ui.draw_world_extras(col, scene, sun=rs.world_mode == 'IMAGE')
 
@@ -629,7 +643,7 @@ class STUDIO_MT_hdris(Menu):
         if not paths:
             layout.label(text="No HDRIs in the folder", icon='INFO')
         layout.separator()
-        layout.operator(STUDIO_OT_hdri_refresh.bl_idname, text="Refresh (incl. BlenderKit)", icon='FILE_REFRESH')
+        layout.operator(STUDIO_OT_hdri_refresh.bl_idname, text="Refresh", icon='FILE_REFRESH')
 
 
 class STUDIO_PT_lighting(_SidebarPanel, Panel):
@@ -679,10 +693,12 @@ def _draw_world(box, scene, rs):
     else:
         row.menu(STUDIO_MT_hdris.bl_idname, text=scene.world.name if scene.world else "No World", icon='WORLD')
     row.operator(STUDIO_OT_hdri_step.bl_idname, text="", icon='TRIA_RIGHT').direction = 1
+    icon = _world_icon(scene, path)
+    if icon:
+        box.template_icon(icon_value=icon, scale=3.0)   # small preview of the HDRI / World image
     if path:
-        icon = hdri.preview_icon(path)
-        if icon:
-            box.template_icon(icon_value=icon, scale=6.0)   # preview of the HDRI
         box.prop(rs, "world_rotation")
     elif scene.world is not None and background.world_background_node(scene) is not None:
         box.prop(rs, "world_background_strength", text="Strength")
+        if hdri.can_rotate(scene):
+            box.prop(rs, "world_rotation")

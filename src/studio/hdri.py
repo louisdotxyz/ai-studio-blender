@@ -164,13 +164,60 @@ def set_strength(_settings, value):
         bg.inputs["Strength"].default_value = value
 
 
-def get_rotation(_settings):
-    mapping = _node(NODE_MAPPING)
+def _env_node(world):
+    """The environment (or sky) texture of a World, if it has one."""
+    if world is None or not world.use_nodes or world.node_tree is None:
+        return None
+    nodes = world.node_tree.nodes
+    return nodes.get(NODE_ENV) or next((n for n in nodes if n.type in {'TEX_ENVIRONMENT', 'TEX_SKY'}), None)
+
+
+def world_mapping(scene, create=False):
+    """The Mapping node that turns the scene's World around Z – for the HDRIs of the folder and any World
+    with an environment / sky texture (created on the first turn when `create`)."""
+    world = scene.world if scene is not None else None
+    if world is None or world.node_tree is None:
+        return None
+    nt = world.node_tree
+    own = nt.nodes.get(NODE_MAPPING)
+    if own is not None:
+        return own
+    env = _env_node(world)
+    if env is None or "Vector" not in env.inputs:
+        return None
+    vector = env.inputs["Vector"]
+    if vector.is_linked and vector.links[0].from_node.type == 'MAPPING':
+        return vector.links[0].from_node
+    if not create or vector.is_linked:
+        return None
+    coord = nt.nodes.new('ShaderNodeTexCoord')
+    coord.name = NODE_COORD
+    coord.location = env.location.x - 400, env.location.y
+    mapping = nt.nodes.new('ShaderNodeMapping')
+    mapping.name = NODE_MAPPING
+    mapping.location = env.location.x - 200, env.location.y
+    nt.links.new(coord.outputs["Generated"], mapping.inputs["Vector"])
+    nt.links.new(mapping.outputs["Vector"], vector)
+    return mapping
+
+
+def can_rotate(scene):
+    return world_mapping(scene) is not None or _env_node(scene.world if scene else None) is not None
+
+
+def world_image(scene):
+    """The image of the World's environment texture (for its small preview), or None."""
+    env = _env_node(scene.world if scene else None)
+    return getattr(env, "image", None) if env is not None else None
+
+
+def get_rotation(settings):
+    mapping = world_mapping(settings.id_data)
     return mapping.inputs["Rotation"].default_value[2] if mapping else 0.0
 
 
-def set_rotation(_settings, value):
-    mapping = _node(NODE_MAPPING)
+def set_rotation(settings, value):
+    mapping = world_mapping(settings.id_data, create=True)
     if mapping:
         mapping.inputs["Rotation"].default_value[2] = math.remainder(value, 2 * math.pi)
 
@@ -346,7 +393,7 @@ def _watch_timer():
 
 
 def register():
-    bpy.app.timers.register(_watch_timer, first_interval=2.0, persistent=True)
+    """Nothing to start: since 4.40 no HDRIs are copied in by themselves (only yours are in the folder)."""
 
 
 def unregister():

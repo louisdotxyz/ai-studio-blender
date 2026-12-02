@@ -378,6 +378,10 @@ def draw_open_light(layout, context):
         row.prop(obj.studio_light, "short_name", text="", icon=LIGHT_ICONS.get(obj.data.type, 'LIGHT'))
     if item[0] != 'PIN':
         from . import keys
+        icons = row.row(align=True)                  # mirror, duplicate, delete: small, in the head
+        _set_item(icons.operator(STUDIO_OT_light_mirror.bl_idname, text="", icon='MOD_MIRROR'), item)
+        _set_item(icons.operator(STUDIO_OT_light_copy.bl_idname, text="", icon='DUPLICATE'), item)
+        _set_item(icons.operator(STUDIO_OT_light_remove.bl_idname, text="", icon='TRASH'), item)
         keys.button(row, 'LIGHT')
     _set_item(row.operator(STUDIO_OT_light_open.bl_idname, text="", icon='X'), item)
     if item[0] == 'PIN':
@@ -581,9 +585,26 @@ def _draw_light(box, context, item):
             row.prop(data, "size_y", text="H")
     elif data.type == 'SPOT':
         box.prop(data, "spot_size", text="Angle")
+    _draw_orbit(box, scene, light)
     draw_gobo(box, context, light)
     draw_owner(box, scene, light)
-    _draw_actions(box, item)
+
+
+def _draw_orbit(box, scene, light):
+    """Where the light sits around its object: around what, angle, height, distance, lift."""
+    rs = scene.studio
+    own = light.studio_light
+    col = box.column(align=True)
+    col.prop(own, "target", text="Orbit Around", icon='PIVOT_CURSOR')
+    if rs.active_light == light and lights.light_target(light, rs) not in (None, light):
+        col.prop(rs, "light_orbit_horizontal", text="Direction")
+        col.prop(rs, "light_orbit_vertical", text="Elevation")
+        col.prop(rs, "light_orbit_distance", text="Distance")
+        col.prop(own, "height", text="Lift")
+    else:
+        sub = col.row()
+        sub.active = False
+        sub.label(text="Pick what the light circles around", icon='INFO')
 
 
 # ------------------------------------------------------------------ gobo / light texture with previews
