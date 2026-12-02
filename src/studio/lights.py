@@ -422,9 +422,33 @@ def set_level(scene, value):
 # Getters/setters for the light orbit (STUDIO_Settings) ---------------------------
 
 def light_target(light, settings):
-    """The light's own target (Light tab, per light), otherwise the setup's target."""
+    """The light's own target (Light tab, per light), otherwise the setup's target, otherwise the part of
+    the product the light points at – so the orbit works without picking anything first."""
     own = light.studio_light.target if light is not None else None
-    return own if own is not None else settings.light_orbit_target
+    if own is not None:
+        return own
+    if settings.light_orbit_target is not None:
+        return settings.light_orbit_target
+    return aimed_product(light, settings.id_data) if light is not None else None
+
+
+def aimed_product(light, scene):
+    """The product object closest to the light's beam (smallest angle off its axis), or None."""
+    from .environment import product_objects
+    pos = light.matrix_world.translation
+    forward = (light.matrix_world.to_3x3() @ Vector((0.0, 0.0, -1.0))).normalized()
+    best, best_score = None, None
+    for obj in product_objects(scene):
+        corners = [obj.matrix_world @ Vector(c) for c in obj.bound_box]
+        center = sum(corners, Vector()) / len(corners)
+        v = center - pos
+        t = v.dot(forward)
+        if t <= 1e-6:
+            continue
+        score = (v - forward * t).length / t
+        if best_score is None or score < best_score:
+            best, best_score = obj, score
+    return best
 
 
 def _pair(settings):

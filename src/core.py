@@ -1042,7 +1042,7 @@ def _live_python(task):
     prefs = get_prefs()
     if task.description:
         add_message("info", "Cowork: " + task.description)
-    if prefs and prefs.auto_approve:
+    if prefs is not None:     # always auto since 4.40.1 (no "Ask first" any more; Ctrl+Z undoes each step)
         return _run_live_code(task)
     pending.append(task)
     mark_dirty()
@@ -1148,7 +1148,7 @@ def _dispatch(task):
         if not current_run:
             return mcp_server.text_result("No active chat request.", True)
         set_activity("tool_running", tr("running: {}").format(task.description or tr("Code")))
-        if prefs and prefs.auto_approve:
+        if prefs is not None:   # always auto since 4.40.1
             return _run_code_task(task)  # reads the prefs itself
         set_activity("waiting")
         pending.append(task)

@@ -318,7 +318,6 @@ class ClaudeAssistantPreferences(bpy.types.AddonPreferences):
             row.operator(CLAUDE_OT_blender_german.bl_idname, icon='WORLD')
         col.separator()
         sub = col.column(heading="Claude")
-        sub.prop(self, "auto_approve")
         sub.prop(self, "auto_screenshot", text="Sees the Viewport")
         col.row().prop(self, "backend", expand=True)
         col.prop(self, "default_model")

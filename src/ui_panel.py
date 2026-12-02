@@ -485,13 +485,6 @@ class _ChatPanel:
                 op.key, op.value = key, value
 
         if not context.window_manager.claude_show_setup:
-            # Only what is really the user's to decide; the rest has good defaults (Preferences, or the ?)
-            choice(tr("Claude's code"), [(tr("Ask first"), "code", "ask", not prefs.auto_approve),
-                                         (tr("Run directly"), "code", "auto", prefs.auto_approve)])
-            hint = col.row()
-            hint.active = False
-            hint.label(text=tr("Run directly: Claude changes the scene without asking each time (Undo works)"),
-                       translate=False)
             return
         if studio is not None:
             folder = bool(studio.output_root)
@@ -501,8 +494,6 @@ class _ChatPanel:
                                (tr("Off"), "backups", "off", not prefs.autosave)])
         choice(tr("New files"), [(tr("Own folder"), "folders", "on", prefs.project_folders),
                                  (tr("Just the file"), "folders", "off", not prefs.project_folders)])
-        choice(tr("Claude's code"), [(tr("Ask first"), "code", "ask", not prefs.auto_approve),
-                                     (tr("Run directly"), "code", "auto", prefs.auto_approve)])
         choice(tr("Updates"), [(tr("Automatic"), "updates", "AUTO", prefs.updates == 'AUTO'),
                                (tr("Ask"), "updates", "ASK", prefs.updates == 'ASK')])
         row = col.row(align=True)
@@ -597,13 +588,6 @@ class _ChatPanel:
 
         chips = False
         wm = context.window_manager
-        # Render without Claude: a big button above the skills (all or some cameras, quality, size)
-        if hasattr(bpy.types, "STUDIO_PT_chat_render"):
-            import sys
-            chat_render = sys.modules.get(__package__ + ".studio.chat_render")
-            if chat_render is not None:
-                chat_render.draw_inline(col, context)
-                col.separator(factor=0.6)
         # Skills, always visible: one row of icons (name and text in the tooltip),
         # "+" creates a new one; checked skills are highlighted.
         items = [s for s in skills.list_skills(core.workdir()) if s["in_chat"]]
@@ -689,16 +673,15 @@ class _ChatPanel:
 
         # A long message: its end wrapped above the box (the box shows one line only)
         _draw_prompt_preview(col, context)
-        # [ prompt ................ ] [window] [send] [queue as a new chat] [stop]
+        # [ prompt ................ ] [send] [stop]
         row = col.row(align=True)
         row.scale_y = 1.4
         _prop_with_placeholder(row, context.window_manager, "claude_prompt", placeholder)
         row.operator("claude.send", text="", icon='EVENT_RETURN')
-        row.operator("claude.queue_chat", text="", icon='NEXT_KEYFRAME')
         if busy:
             row.operator("claude.stop", text="", icon='SNAP_FACE')
 
-        # [Upload]  [Model] [Effort] [Auto]   (Claude or Local: in the settings)
+        # [Upload]  [Model] [Effort]   (Claude or Local: in the settings; code always runs directly)
         col.separator(factor=0.6)
         bar = col.row(align=False)
         tools = bar.row(align=True)
@@ -714,8 +697,6 @@ class _ChatPanel:
             else:
                 opts.prop(prefs, "model", text="")
                 opts.prop(prefs, "effort", text="")
-            opts.prop(prefs, "auto_approve", text="Auto", toggle=True,
-                      icon='CHECKBOX_HLT' if prefs.auto_approve else 'CHECKBOX_DEHLT')
 
     # -- usage ------------------------------------------------------------
 

@@ -591,20 +591,22 @@ def _draw_light(box, context, item):
 
 
 def _draw_orbit(box, scene, light):
-    """Where the light sits around its object: around what, angle, height, distance, lift."""
+    """Where the light sits around its object: around what (empty = the product part it points at),
+    direction, elevation, distance, lift."""
     rs = scene.studio
     own = light.studio_light
     col = box.column(align=True)
+    target = lights.light_target(light, rs)
     col.prop(own, "target", text="Orbit Around", icon='PIVOT_CURSOR')
-    if rs.active_light == light and lights.light_target(light, rs) not in (None, light):
+    if own.target is None and target is not None:
+        sub = col.row()
+        sub.active = False
+        sub.label(text="Auto: %s" % target.name, icon='CON_TRACKTO', translate=False)
+    if rs.active_light == light and target not in (None, light):
         col.prop(rs, "light_orbit_horizontal", text="Direction")
         col.prop(rs, "light_orbit_vertical", text="Elevation")
         col.prop(rs, "light_orbit_distance", text="Distance")
         col.prop(own, "height", text="Lift")
-    else:
-        sub = col.row()
-        sub.active = False
-        sub.label(text="Pick what the light circles around", icon='INFO')
 
 
 # ------------------------------------------------------------------ gobo / light texture with previews

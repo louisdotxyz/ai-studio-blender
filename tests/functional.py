@@ -2315,13 +2315,6 @@ def live_connection():
     check("values stay between calls", answer["ok"] and answer["output"] == "42", answer)
     answer = post({"op": "python", "code": "1/0", "description": ""})
     check("exception comes back", answer["ok"] is False and "ZeroDivisionError" in answer["error"], answer)
-    prefs.auto_approve = False
-    answer = post({"op": "python", "code": "print('asked')", "description": ""},
-                  on_wait=lambda: core.approve(0, True))
-    check("waits for the OK in the chat", answer.get("output") == "asked" and not core.pending, answer)
-    answer = post({"op": "python", "code": "print('no')", "description": ""},
-                  on_wait=lambda: core.approve(0, False))
-    check("rejected code", answer["ok"] is False and "rejected" in answer["error"], answer)
     check("screenshot answers JSON", "ok" in post({"op": "screenshot", "max_size": 256}))
     prefs.auto_approve = True
 
