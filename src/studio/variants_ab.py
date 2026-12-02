@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A / B / + in the head of the Material, Camera and Render tab, like the looks of the Light tab.
+"""A / B / + in the head of the Material, Camera, Animation and Render tab, like the looks of the Light tab.
 
 Each tab has its own variants (they mix freely):
 - MATERIAL: which material is in which slot of which object (color and material variants);
 - CAMERA:   the camera looked through, with its place, lens, depth of field and the aspect ratio;
+- ANIMATION: which action each animated object (and its camera / light data, the scene) plays, the frame range;
 - RENDER:   quality, still or film, the size (1K/2K/4K) and the file format.
+
+A new Material or Animation variant gets its own copies of the materials / actions in use, so changing the color
+or a keyframe in B leaves A as it was (before, both shared one material and looked the same).
 
 The variant that is open follows what you change; switching stores it and brings the other one back.
 Kept in the blend file (scene["id_variants_<kind>"] as JSON).
@@ -17,7 +21,8 @@ from bpy.props import EnumProperty, IntProperty
 from bpy.types import Operator
 from mathutils import Matrix
 
-KINDS = (('MATERIAL', "Material", ""), ('CAMERA', "Camera", ""), ('RENDER', "Render", ""))
+KINDS = (('MATERIAL', "Material", ""), ('CAMERA', "Camera", ""), ('ANIMATION', "Animation", ""),
+         ('RENDER', "Render", ""))
 NAMES = "ABCDEFGH"
 RENDER_KEYS = ("quality", "mode", "still_format", "still_depth", "anim_format")
 
@@ -65,6 +70,97 @@ def _apply_material(scene, state):
             mat = bpy.data.materials.get(mat_name) if mat_name else None
             if slot.material != mat and (mat is not None or not mat_name):
                 slot.material = mat
+
+
+def _base_name(name):
+    """"Red Plastic B" → "Red Plastic" (the letter a copy got), so copies of copies stay readable."""
+    head, _sep, tail = name.rpartition(" ")
+    return head if head and tail in NAMES else name
+
+
+def _fork_materials(scene, letter):
+    """The materials of the scene's objects as copies for variant `letter`, put into the slots."""
+    copies = {}
+    for obj in scene.objects:
+        if obj.type not in {'MESH', 'CURVE', 'SURFACE', 'META', 'FONT'}:
+            continue
+        for slot in obj.material_slots:
+            mat = slot.material
+            if mat is None or mat.library is not None:
+                continue
+            if mat.name not in copies:
+                new = mat.copy()
+                new.name = "%s %s" % (_base_name(mat.name), letter)
+                copies[mat.name] = new
+            slot.material = copies[mat.name]
+
+
+def _anim_owners(scene):
+    owners = [scene]
+    for obj in scene.objects:
+        owners.append(obj)
+        if obj.data is not None and hasattr(obj.data, "animation_data"):
+            owners.append(obj.data)
+    return owners
+
+
+def _owner_key(owner):
+    if isinstance(owner, bpy.types.Scene):
+        return "SCENE:"
+    if isinstance(owner, bpy.types.Object):
+        return "OB:" + owner.name
+    return "DATA:" + owner.name
+
+
+def _owner(scene, key):
+    kind, _sep, name = key.partition(":")
+    if kind == "SCENE":
+        return scene
+    if kind == "OB":
+        return scene.objects.get(name)
+    return next((o.data for o in scene.objects if o.data is not None and o.data.name == name), None)
+
+
+def _capture_animation(scene):
+    acts = {}
+    for owner in _anim_owners(scene):
+        ad = getattr(owner, "animation_data", None)
+        if ad is not None and ad.action is not None:
+            acts[_owner_key(owner)] = ad.action.name
+    return {"actions": acts, "range": [scene.frame_start, scene.frame_end]}
+
+
+def _apply_animation(scene, state):
+    for key, name in state.get("actions", {}).items():
+        owner = _owner(scene, key)
+        action = bpy.data.actions.get(name)
+        if owner is None or action is None:
+            continue
+        ad = owner.animation_data or owner.animation_data_create()
+        if ad.action != action:
+            ad.action = action
+    rng = state.get("range")
+    if rng:
+        scene.frame_start, scene.frame_end = rng
+
+
+def _fork_actions(scene, letter):
+    copies = {}
+    for owner in _anim_owners(scene):
+        ad = getattr(owner, "animation_data", None)
+        if ad is None or ad.action is None or ad.action.library is not None:
+            continue
+        act = ad.action
+        if act.name not in copies:
+            new = act.copy()
+            new.name = "%s %s" % (_base_name(act.name), letter)
+            copies[act.name] = new
+        slot = getattr(ad, "action_slot", None)
+        ad.action = copies[act.name]
+        if slot is not None and getattr(ad, "action_slot", None) is None:
+            match = next((s for s in ad.action.slots if s.identifier == slot.identifier), None)
+            if match is not None:
+                ad.action_slot = match
 
 
 def _capture_camera(scene):
@@ -129,8 +225,11 @@ def _apply_render(scene, state):
         scene.render.resolution_percentage = state["percentage"]
 
 
-CAPTURE = {'MATERIAL': _capture_material, 'CAMERA': _capture_camera, 'RENDER': _capture_render}
-APPLY = {'MATERIAL': _apply_material, 'CAMERA': _apply_camera, 'RENDER': _apply_render}
+CAPTURE = {'MATERIAL': _capture_material, 'CAMERA': _capture_camera, 'ANIMATION': _capture_animation,
+           'RENDER': _capture_render}
+APPLY = {'MATERIAL': _apply_material, 'CAMERA': _apply_camera, 'ANIMATION': _apply_animation,
+         'RENDER': _apply_render}
+FORK = {'MATERIAL': _fork_materials, 'ANIMATION': _fork_actions}   # own copies for the new variant
 
 
 # ------------------------------------------------------------------ add, switch, remove
@@ -153,6 +252,9 @@ def add(scene, kind):
         data["items"][data["active"]]["data"] = state
     used = {item["name"] for item in data["items"]}
     name = next((n for n in NAMES if n not in used), "V%d" % (len(used) + 1))
+    if kind in FORK:
+        FORK[kind](scene, name)
+        state = CAPTURE[kind](scene)
     data["items"].append({"name": name, "data": json.loads(json.dumps(state))})
     data["active"] = len(data["items"]) - 1
     _save(scene, kind, data)

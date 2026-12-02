@@ -11,7 +11,7 @@ from bpy.types import Menu, Operator, Panel
 from . import (addons, api, background, env_ui, hdri, light_paint, light_ui, lights, presets_io,
                runner)
 from .ui_common import (LIGHT_TAB_ORDER, _SidebarPanel, _report_value_error, _select_only, _unpin, section,
-                        studio_tab)
+                        section_open, studio_tab)
 
 
 class STUDIO_OT_select_light(Operator):
@@ -478,6 +478,9 @@ class STUDIO_PT_light_settings(Panel):
             row.operator(STUDIO_OT_light_preset_delete.bl_idname, text="", icon='TRASH').name = current
         layout.operator(light_ui.STUDIO_OT_light_mirror.bl_idname, text="Mirror All Lights",
                         icon='MOD_MIRROR').everything = True
+        from . import lightsets
+        if lightsets.enabled(scene):
+            layout.operator(light_ui.STUDIO_OT_light_set_clear.bl_idname, icon='TRASH')
         presets_io.draw(layout.box())
         addons.draw_list(layout)
 
@@ -568,14 +571,16 @@ class STUDIO_MT_light_slot_edit(Menu):
                     op.index, op.action = i, "CLEAR"
 
 
-def draw_light_presets(layout, scene):
-    """The five light presets as buttons (empty ones save the lights you have), then the brightness of all."""
+def draw_overall(layout, scene):
+    """Everything that changes the whole lighting, in one box under the head: the five light presets
+    (empty ones keep the lights you have), the brightness of all lights, the World."""
+    from . import keys, lightsets
+    rs = scene.studio
     box = layout.box()
     current = current_preset(scene)
     head = box.row(align=True)
     head.label(text="Light Presets", icon='LIGHT')
     head.menu(STUDIO_MT_light_slot_edit.bl_idname, text="", icon='FILE_TICK')
-    head.menu(STUDIO_MT_light_more.bl_idname, text="", icon='DOWNARROW_HLT')
     grid = box.grid_flow(row_major=True, columns=lights.SLOTS, even_columns=True, align=True)
     grid.scale_y = 1.3
     for i, spec in enumerate(lights.slots(), 1):
@@ -589,42 +594,41 @@ def draw_light_presets(layout, scene):
         op.index, op.action = i, "APPLY"
     if lights.scene_lights(scene):
         row = box.row(align=True)
-        row.prop(scene.studio, "light_level", slider=True)
+        row.prop(rs, "light_level", slider=True)
         if abs(lights.get_level(scene)) > 1e-3:
             row.operator(STUDIO_OT_light_level_reset.bl_idname, text="", icon='LOOP_BACK')
 
-
-def draw_scene_presets(layout, scene):
-    """Whole scene (lights, World, backdrop, look): its own section, closed, apart from the light presets."""
-    from . import environment
-    box, head, is_open = section(layout, "scene_presets", "Scene Presets", 'SCENE_DATA', default_open=False)
-    current = scene.studio.scene_preset
-    if current:
-        sub = head.row(align=True)
+    # World: what it is and how bright in one line; its settings open below
+    box.separator(factor=0.3)
+    is_open = section_open("world", False)
+    row = box.row(align=True)
+    row.operator("studio.section_toggle", text="", emboss=False,
+                 icon='DOWNARROW_HLT' if is_open else 'RIGHTARROW').key = "world"
+    row.label(text="World · All Cameras" if lightsets.enabled(scene) else "World", icon='WORLD')
+    keys.button(row, 'WORLD')
+    path = hdri.current_path(scene)
+    name = {'STUDIO': "Studio", 'SKY': "Sky"}.get(rs.world_mode) or (hdri.display_name(path) if path else "")
+    if name:
+        sub = row.row(align=True)
         sub.active = False
-        sub.label(text=current, translate=False)
-    head.operator(env_ui.STUDIO_OT_scene_preset_save.bl_idname, text="", icon='ADD')
+        sub.label(text=name, translate=rs.world_mode != 'IMAGE')
+    if path:
+        power = row.row(align=True)
+        power.ui_units_x = 4.5
+        power.prop(rs, "world_strength", text="")
     if not is_open:
         return
-    note = box.row()
-    note.active = False
-    note.label(text="Lights, World, backdrop and look together")
-    grid = box.grid_flow(row_major=True, columns=2, even_columns=True, align=True)
-    for name in environment.BUILTIN_SCENES:
-        grid.operator(env_ui.STUDIO_OT_scene_preset.bl_idname, text=name, translate=False,
-                      depress=name == current).name = name
-    mine = sorted(environment.saved_scenes())
-    if mine:
-        sub = box.row()
-        sub.active = False
-        sub.label(text="Mine")
-        grid = box.grid_flow(row_major=True, columns=2, even_columns=True, align=True)
-        for name in mine:
-            grid.operator(env_ui.STUDIO_OT_scene_preset.bl_idname, text=name, translate=False,
-                          depress=name == current).name = name
-        if current in mine:
-            box.operator(env_ui.STUDIO_OT_scene_preset_delete.bl_idname, text="Delete %s" % current,
-                         icon='TRASH', translate=False).name = current
+    box.row(align=True).prop(rs, "world_mode", expand=True)
+    if rs.world_mode == 'STUDIO':
+        light_paint.draw_studio(box, scene)
+    elif rs.world_mode == 'SKY':
+        light_paint.draw_sky(box, scene)
+    else:
+        _draw_world(box, scene, rs)
+    col = box.column(align=True)
+    if rs.world_mode == 'STUDIO' and path:
+        col.prop(rs, "world_rotation")
+    env_ui.draw_world_extras(col, scene, sun=rs.world_mode == 'IMAGE')
 
 
 class STUDIO_MT_hdris(Menu):
@@ -662,20 +666,17 @@ class STUDIO_PT_lighting(_SidebarPanel, Panel):
     def draw(self, context):
         _unpin(self)
         scene = context.scene
-        rs = scene.studio
         layout = self.layout
 
-        # The same head as every tab: [presets ▾] [looks A B …] [+ save scene] [settings]
+        # The same head as every tab: [Presets ▾] [A] [B] [−] [+] [settings]
         light_ui.draw_head(layout, scene, STUDIO_PT_light_settings.__name__)
         light_ui.draw_setup_hint(layout, scene)       # files from before: lights per camera
 
-        # The five light presets (filled by you, e.g. with Claude from reference photos) and All Lights
-        draw_light_presets(layout, scene)
+        # The whole lighting: light presets, All Lights, World
+        draw_overall(layout, scene)
 
-        # The open light, always here: how a click on the product places it, and its few values
+        # Then the single lights: the open one (a click on the product places it) and the list
         light_ui.draw_open_light(layout, context)
-
-        # Lights: with light sets those of the camera you look through, by role (Key, Fill, Rim …)
         from . import lightsets
         title = "Lights"
         if lightsets.enabled(scene) and scene.camera is not None:
@@ -684,36 +685,6 @@ class STUDIO_PT_lighting(_SidebarPanel, Panel):
         head.menu(light_ui.STUDIO_MT_light_new.bl_idname, text="", icon='ADD')
         if is_open:
             light_ui.draw_list(box, context)
-
-        # World: one line (what it is, how bright); everything else inside
-        box, head, is_open = section(layout, "world", "World · All Cameras" if lightsets.enabled(scene) else "World",
-                                     'WORLD', default_open=False)
-        from . import keys
-        keys.button(head, 'WORLD')
-        path = hdri.current_path(scene)
-        name = {'STUDIO': "Studio", 'SKY': "Sky"}.get(rs.world_mode) or (hdri.display_name(path) if path else "")
-        if name:
-            sub = head.row(align=True)
-            sub.active = False
-            sub.label(text=name, translate=rs.world_mode != 'IMAGE')
-        if path:
-            power = head.row(align=True)
-            power.ui_units_x = 4.5
-            power.prop(rs, "world_strength", text="")
-        if is_open:
-            box.row(align=True).prop(rs, "world_mode", expand=True)
-            if rs.world_mode == 'STUDIO':
-                light_paint.draw_studio(box, scene)
-            elif rs.world_mode == 'SKY':
-                light_paint.draw_sky(box, scene)
-            else:
-                _draw_world(box, scene, rs)
-            col = box.column(align=True)
-            if rs.world_mode == 'STUDIO' and path:
-                col.prop(rs, "world_rotation")
-            env_ui.draw_world_extras(col, scene, sun=rs.world_mode == 'IMAGE')
-
-        draw_scene_presets(layout, scene)
 
 
 def _draw_world(box, scene, rs):

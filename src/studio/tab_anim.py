@@ -276,10 +276,11 @@ class STUDIO_PT_animation(_SidebarPanel, Panel):
         layout = self.layout
         scene = context.scene
         from . import explode
-        row = layout.row(align=True)          # the same head as every tab
+        from . import variants_ab
+        row = layout.row(align=True)          # the same head as every tab: [main ▾/button] [A] [B] [−] [+]
         row.scale_y = 1.2
         row.operator("studio.cut", text="Film in the Video Editor", icon='SEQUENCE').action = 'OPEN'
-        row.operator("studio.section", text="", icon='ADD').action = 'ADD'
+        variants_ab.draw(row, scene, 'ANIMATION')
         current = _draw_sections(layout, scene)
         _draw_now(layout, scene, current)
         _draw_moves(layout, scene, current)

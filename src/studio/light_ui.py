@@ -288,58 +288,49 @@ class STUDIO_OT_look_remove(Operator):
 
 
 class STUDIO_MT_environment(Menu):
-    """The preset menu of the Environment tab: scenes (everything), light setups, looks of this file."""
+    """The preset menu in the head of the Light tab: only presets – light presets and whole scenes."""
     bl_idname = "STUDIO_MT_environment"
     bl_label = "Presets"
 
     def draw(self, context):
+        from .tab_light import (STUDIO_OT_light_preset, STUDIO_OT_light_preset_delete, STUDIO_OT_light_slot,
+                                current_preset)
         layout = self.layout
         scene = context.scene
+        lit = current_preset(scene)
+        layout.label(text="Light Presets", icon='LIGHT')
+        for i, spec in enumerate(lights.slots(), 1):
+            if spec:
+                op = layout.operator(STUDIO_OT_light_slot.bl_idname, text=spec["name"], translate=False,
+                                     icon='CHECKMARK' if spec["name"] == lit else 'BLANK1')
+                op.index, op.action = i, "APPLY"
+        for name in list(lights.BUILTIN_PRESETS) + sorted(lights.saved_presets()):
+            layout.operator(STUDIO_OT_light_preset.bl_idname, text=name, translate=False,
+                            icon='CHECKMARK' if name == lit else 'BLANK1').name = name
+        if lit and lit in lights.saved_presets():
+            layout.operator(STUDIO_OT_light_preset_delete.bl_idname, text="Delete %s" % lit,
+                            icon='TRASH', translate=False).name = lit
+        layout.separator()
         current = scene.studio.scene_preset
-        layout.label(text="Scene (lights, World, backdrop, look)")
+        layout.label(text="Scene Presets (Lights, World, Backdrop, Look)", icon='SCENE_DATA')
         for name in list(environment.BUILTIN_SCENES) + sorted(environment.saved_scenes()):
             layout.operator(env_ui.STUDIO_OT_scene_preset.bl_idname, text=name, translate=False,
                             icon='CHECKMARK' if name == current else 'BLANK1').name = name
+        layout.operator(env_ui.STUDIO_OT_scene_preset_save.bl_idname, text="Save Whole Scene …", icon='ADD')
         if current and current in environment.saved_scenes():
             layout.operator(env_ui.STUDIO_OT_scene_preset_delete.bl_idname, text="Delete %s" % current,
-                            icon='TRASH').name = current
-        layout.separator()
-        layout.menu("STUDIO_MT_light_presets", text="Only the Lights", icon='LIGHT')
-        layout.separator()
-        layout.operator(STUDIO_OT_look_add.bl_idname, icon='DUPLICATE',
-                        text="New Look" if looks.names(scene) else "Compare Looks (A / B)")
-        if looks.active(scene) >= 0:
-            layout.operator(STUDIO_OT_look_remove.bl_idname, icon='REMOVE')
+                            icon='TRASH', translate=False).name = current
 
 
 def draw_head(layout, scene, settings):
-    """With light sets: [camera ▾ (templates, saved sets, from another camera, whole scene)] [A] [B] [−] [+]
-    [settings]. Before: [A] [B] … [settings] (the presets are buttons below the head)."""
-    if lightsets.enabled(scene):
-        row = layout.row(align=True)
-        row.scale_y = 1.2
-        cam = scene.camera
-        row.menu(STUDIO_MT_light_set.bl_idname, text=cam.name if cam else "No Camera", icon='CAMERA_DATA',
-                 translate=False)
-        current = looks.active(scene)
-        found = looks.names(scene)
-        for index, name in enumerate(found):
-            sub = row.row(align=True)
-            sub.ui_units_x = 1.4
-            sub.operator(STUDIO_OT_look_switch.bl_idname, text=name, depress=index == current,
-                         translate=False).index = index
-        if found:
-            row.operator(STUDIO_OT_look_remove.bl_idname, text="", icon='REMOVE')
-        row.operator(STUDIO_OT_look_add.bl_idname, text="", icon='ADD')
-        row.popover(settings, text="", icon='PREFERENCES')
-        return
-    # Presets are buttons below (light presets, scene presets): the head only has the looks A / B
+    """The same head as the Material tab: [Presets ▾] [A] [B] [−] [+] [settings]."""
+    from .tab_light import current_preset
     row = layout.row(align=True)
     row.scale_y = 1.2
+    title = scene.studio.scene_preset or current_preset(scene) or "Presets"
+    row.menu(STUDIO_MT_environment.bl_idname, text=title, icon='PRESET', translate=False)
     current = looks.active(scene)
     found = looks.names(scene)
-    if not found:
-        row.operator(STUDIO_OT_look_add.bl_idname, text="Compare Looks (A / B)", icon='DUPLICATE')
     for index, name in enumerate(found):
         sub = row.row(align=True)
         sub.ui_units_x = 1.4
@@ -347,7 +338,7 @@ def draw_head(layout, scene, settings):
                      translate=False).index = index
     if found:
         row.operator(STUDIO_OT_look_remove.bl_idname, text="", icon='REMOVE')
-        row.operator(STUDIO_OT_look_add.bl_idname, text="", icon='ADD')
+    row.operator(STUDIO_OT_look_add.bl_idname, text="", icon='ADD')
     row.popover(settings, text="", icon='PREFERENCES')
 
 
