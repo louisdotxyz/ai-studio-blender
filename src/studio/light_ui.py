@@ -293,33 +293,39 @@ class STUDIO_MT_environment(Menu):
     bl_label = "Presets"
 
     def draw(self, context):
-        from .tab_light import (STUDIO_OT_light_preset, STUDIO_OT_light_preset_delete, STUDIO_OT_light_slot,
-                                current_preset)
+        """Only the presets you made: whole scenes, light presets, filled slots. No built-in ones."""
+        from .tab_light import (STUDIO_OT_light_preset, STUDIO_OT_light_preset_delete, STUDIO_OT_light_preset_save,
+                                STUDIO_OT_light_slot, current_preset)
         layout = self.layout
         scene = context.scene
+        current = scene.studio.scene_preset
         lit = current_preset(scene)
-        layout.label(text="Light Presets", icon='LIGHT')
+        scenes = sorted(environment.saved_scenes())
+        for name in scenes:
+            layout.operator(env_ui.STUDIO_OT_scene_preset.bl_idname, text=name, translate=False,
+                            icon='CHECKMARK' if name == current else 'BLANK1').name = name
+        shown = set(scenes)
+        for name in sorted(lights.saved_presets()):          # light-only presets not already a scene
+            if name not in shown:
+                shown.add(name)
+                layout.operator(STUDIO_OT_light_preset.bl_idname, text=name, translate=False,
+                                icon='CHECKMARK' if name == lit else 'BLANK1').name = name
         for i, spec in enumerate(lights.slots(), 1):
-            if spec:
+            if spec and spec["name"] not in shown:
+                shown.add(spec["name"])
                 op = layout.operator(STUDIO_OT_light_slot.bl_idname, text=spec["name"], translate=False,
                                      icon='CHECKMARK' if spec["name"] == lit else 'BLANK1')
                 op.index, op.action = i, "APPLY"
-        for name in list(lights.BUILTIN_PRESETS) + sorted(lights.saved_presets()):
-            layout.operator(STUDIO_OT_light_preset.bl_idname, text=name, translate=False,
-                            icon='CHECKMARK' if name == lit else 'BLANK1').name = name
-        if lit and lit in lights.saved_presets():
-            layout.operator(STUDIO_OT_light_preset_delete.bl_idname, text="Delete %s" % lit,
-                            icon='TRASH', translate=False).name = lit
-        layout.separator()
-        current = scene.studio.scene_preset
-        layout.label(text="Scene Presets (Lights, World, Backdrop, Look)", icon='SCENE_DATA')
-        for name in list(environment.BUILTIN_SCENES) + sorted(environment.saved_scenes()):
-            layout.operator(env_ui.STUDIO_OT_scene_preset.bl_idname, text=name, translate=False,
-                            icon='CHECKMARK' if name == current else 'BLANK1').name = name
+        if shown:
+            layout.separator()
         layout.operator(env_ui.STUDIO_OT_scene_preset_save.bl_idname, text="Save Whole Scene …", icon='ADD')
+        layout.operator(STUDIO_OT_light_preset_save.bl_idname, text="Save Only the Lights …", icon='LIGHT')
         if current and current in environment.saved_scenes():
             layout.operator(env_ui.STUDIO_OT_scene_preset_delete.bl_idname, text="Delete %s" % current,
                             icon='TRASH', translate=False).name = current
+        elif lit and lit in lights.saved_presets():
+            layout.operator(STUDIO_OT_light_preset_delete.bl_idname, text="Delete %s" % lit,
+                            icon='TRASH', translate=False).name = lit
 
 
 def draw_head(layout, scene, settings):

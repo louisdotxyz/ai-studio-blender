@@ -572,34 +572,11 @@ class STUDIO_MT_light_slot_edit(Menu):
 
 
 def draw_overall(layout, scene):
-    """Everything that changes the whole lighting, in one box under the head: the five light presets
-    (empty ones keep the lights you have), the brightness of all lights, the World."""
+    """The World under the head (the presets are in the head's menu)."""
     from . import keys
     rs = scene.studio
     box = layout.box()
-    current = current_preset(scene)
-    head = box.row(align=True)
-    head.label(text="Light Presets", icon='LIGHT')
-    head.menu(STUDIO_MT_light_slot_edit.bl_idname, text="", icon='FILE_TICK')
-    grid = box.grid_flow(row_major=True, columns=lights.SLOTS, even_columns=True, align=True)
-    grid.scale_y = 1.3
-    for i, spec in enumerate(lights.slots(), 1):
-        cell = grid.row(align=True)
-        if spec:
-            op = cell.operator(STUDIO_OT_light_slot.bl_idname, text=spec["name"], translate=False,
-                               depress=spec["name"] == current)
-        else:
-            cell.active = False
-            op = cell.operator(STUDIO_OT_light_slot.bl_idname, text=str(i), icon='ADD')
-        op.index, op.action = i, "APPLY"
-    if lights.scene_lights(scene):
-        row = box.row(align=True)
-        row.prop(rs, "light_level", slider=True)
-        if abs(lights.get_level(scene)) > 1e-3:
-            row.operator(STUDIO_OT_light_level_reset.bl_idname, text="", icon='LOOP_BACK')
-
     # World: what it is and how bright in one line; its settings open below
-    box.separator(factor=0.3)
     is_open = section_open("world", False)
     row = box.row(align=True)
     row.operator("studio.section_toggle", text="", emboss=False,
@@ -672,10 +649,14 @@ class STUDIO_PT_lighting(_SidebarPanel, Panel):
         light_ui.draw_head(layout, scene, STUDIO_PT_light_settings.__name__)
         light_ui.draw_setup_hint(layout, scene)       # files from before: lights per camera
 
-        # The whole lighting: light presets, All Lights, World
+        # The World, then the lights: Strength of all of them, the open one, the list
         draw_overall(layout, scene)
-
-        # Then the single lights: the open one (a click on the product places it) and the list
+        if lights.scene_lights(scene):
+            row = layout.row(align=True)
+            row.scale_y = 1.2
+            row.prop(scene.studio, "light_level", text="Strength · All Lights", slider=True)
+            if abs(lights.get_level(scene)) > 1e-3:
+                row.operator(STUDIO_OT_light_level_reset.bl_idname, text="", icon='LOOP_BACK')
         light_ui.draw_open_light(layout, context)
         from . import lightsets
         title = "Lights"
