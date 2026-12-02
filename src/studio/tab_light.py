@@ -574,7 +574,7 @@ class STUDIO_MT_light_slot_edit(Menu):
 def draw_overall(layout, scene):
     """Everything that changes the whole lighting, in one box under the head: the five light presets
     (empty ones keep the lights you have), the brightness of all lights, the World."""
-    from . import keys, lightsets
+    from . import keys
     rs = scene.studio
     box = layout.box()
     current = current_preset(scene)
@@ -604,7 +604,7 @@ def draw_overall(layout, scene):
     row = box.row(align=True)
     row.operator("studio.section_toggle", text="", emboss=False,
                  icon='DOWNARROW_HLT' if is_open else 'RIGHTARROW').key = "world"
-    row.label(text="World · All Cameras" if lightsets.enabled(scene) else "World", icon='WORLD')
+    row.label(text="World", icon='WORLD')   # the same for all cameras
     keys.button(row, 'WORLD')
     path = hdri.current_path(scene)
     name = {'STUDIO': "Studio", 'SKY': "Sky"}.get(rs.world_mode) or (hdri.display_name(path) if path else "")
