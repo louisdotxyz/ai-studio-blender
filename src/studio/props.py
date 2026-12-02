@@ -818,6 +818,13 @@ class STUDIO_Settings(PropertyGroup):
                     "nothing is linked",
     )
     # Lights (see lights.py): the light edited in the Light tab and its own orbit object
+    light_level: FloatProperty(
+        name="All Lights", description="Brightness of all lights together in EV (+1 = twice as bright). "
+                                       "The lights keep their ratio; presets keep this brightness",
+        soft_min=-3.0, soft_max=3.0, min=-8.0, max=8.0, step=10, precision=1,
+        get=lambda self: lights.get_level(self.id_data), set=lambda self, v: lights.set_level(self.id_data, v),
+        options=set(),
+    )
     active_light: PointerProperty(type=bpy.types.Object, poll=_is_light, name="Light")
     light_orbit_target: PointerProperty(
         type=bpy.types.Object, poll=_is_not_camera_or_light, update=lights.on_target,

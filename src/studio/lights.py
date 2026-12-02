@@ -32,6 +32,8 @@ from mathutils import Matrix, Vector
 from . import cameras, orbit
 
 PRESET_KEY = "studio_preset"
+LEVEL_KEY = "studio_level"     # brightness of all lights in EV (the "All Lights" slider), kept on each light
+SLOTS = 5                      # the five light presets of the Light tab, filled by the user (with Claude)
 TYPES = ('POINT', 'SUN', 'SPOT', 'AREA')
 SHAPES = ('SQUARE', 'RECTANGLE', 'DISK', 'ELLIPSE')
 
@@ -202,6 +204,7 @@ def apply_setup(scene, target, spec, replace=True, tag=True):
     previous setup are reused (they keep your names and collections), extra ones go away;
     your own lights stay."""
     spec = parse_setup(spec)
+    level = get_level(scene)   # the "All Lights" brightness stays when the preset changes
     old = [o for o in scene_lights(scene) if PRESET_KEY in o] if replace else []
     center, radius = subject(scene, target)
     front = front_angle(scene, center)
@@ -213,8 +216,12 @@ def apply_setup(scene, target, spec, replace=True, tag=True):
         obj = next((o for o in old if role_of(o.name, prefixes, "light") == role), old[0] if old else None)
         if obj is not None:
             old.remove(obj)
-            obj.data.type = item["type"]
-            data = obj.data   # fetched again: after a type change it is another RNA type (PointLight → AreaLight)
+            if obj.data.type != item["type"]:
+                # A new light data block instead of changing the type in place: switching the type of a light
+                # the viewport renders (Cycles, GPU denoising) corrupted memory and crashed Blender. The old
+                # block stays without users and is gone after saving.
+                obj.data = bpy.data.lights.new(obj.data.name, item["type"])
+            data = obj.data
             data.color = (1.0, 1.0, 1.0)
             data.use_temperature = False
         else:
@@ -235,6 +242,7 @@ def apply_setup(scene, target, spec, replace=True, tag=True):
         if item["type"] == 'SPOT':
             data.spot_size = math.radians(item["spot_angle"])
             data.spot_blend = item["spot_blend"]
+        data.energy *= 2.0 ** level
         if item["color"] is not None:
             data.color = tuple(srgb_to_linear(c) for c in item["color"])
         if "kelvin" in item:
@@ -245,15 +253,13 @@ def apply_setup(scene, target, spec, replace=True, tag=True):
             light_collection(scene).objects.link(obj)
         elif obj.name and cameras.scheme_on():
             cameras.rename(obj, obj.name)   # a reused light that changed its type: A_ → S_ …
+        obj[LEVEL_KEY] = level
         if tag:
             obj[PRESET_KEY] = spec["name"]
         place(obj, center, front + math.radians(item["horizontal"]), math.radians(item["vertical"]), distance)
         created.append(obj)
-    for obj in old:   # the previous setup had more lights
-        data = obj.data
+    for obj in old:   # the previous setup had more lights (their data stays without users, gone after saving)
         bpy.data.objects.remove(obj)
-        if data.users == 0:
-            bpy.data.lights.remove(data)
     remember_focus(scene, center, radius)
     return created
 
@@ -265,6 +271,7 @@ def setup_from_scene(scene, target, name):
     lights = []
     for obj in setup_lights(scene):
         data = obj.data
+        level = 2.0 ** _level_of(obj)   # a preset keeps the power without the "All Lights" slider
         h, v, d = _orbit_from(obj, center)
         distance = max(d / radius, 0.5)
         item = {
@@ -276,10 +283,10 @@ def setup_from_scene(scene, target, name):
             "color": [round(linear_to_srgb(c), 4) for c in data.color],
         }
         if data.type == 'SUN':
-            item["power"] = round(data.energy / SUN_STRENGTH, 4)
+            item["power"] = round(data.energy / level / SUN_STRENGTH, 4)
             item["sun_angle"] = round(math.degrees(data.angle), 3)
         else:
-            item["power"] = round(data.energy / (KEY_POWER * (distance * radius) ** 2), 4)
+            item["power"] = round(data.energy / level / (KEY_POWER * (distance * radius) ** 2), 4)
         if data.type == 'AREA':
             item["shape"] = data.shape
             item["size"] = round(data.size / radius, 4)
@@ -341,6 +348,75 @@ def delete_preset(name):
 
 def preset(name):
     return BUILTIN_PRESETS.get(name) or saved_presets().get(name)
+
+
+# ---------------------------------------------------------- The five slots of the Light tab
+
+def _slots_file():
+    from .paths import data_dir
+    return os.path.join(data_dir(), "light_slots.json")
+
+
+def slots():
+    """The five light presets of the Light tab: a setup or None (empty), in every blend file."""
+    try:
+        with open(_slots_file(), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    return [data.get(str(i)) if isinstance(data.get(str(i)), dict) else None for i in range(1, SLOTS + 1)]
+
+
+def _write_slots(found):
+    data = {str(i + 1): spec for i, spec in enumerate(found) if spec}
+    with open(_slots_file(), "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+
+
+def save_slot(index, spec):
+    """Stores a setup in slot index (1-5). Returns its name."""
+    if not 1 <= index <= SLOTS:
+        raise ValueError("Slot %d does not exist (1-%d)" % (index, SLOTS))
+    spec = parse_setup(spec)
+    found = slots()
+    found[index - 1] = spec
+    _write_slots(found)
+    return spec["name"]
+
+
+def clear_slot(index):
+    found = slots()
+    if 1 <= index <= SLOTS:
+        found[index - 1] = None
+        _write_slots(found)
+
+
+# ---------------------------------------------------------- All lights brighter / darker (EV)
+
+def _level_of(obj):
+    try:
+        return float(obj.get(LEVEL_KEY, 0.0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def get_level(scene):
+    """Brightness of the lights you see in EV (0 = as the preset made them): the most common level."""
+    levels = [round(_level_of(o), 3) for o in scene_lights(scene)]
+    return max(set(levels), key=levels.count) if levels else 0.0
+
+
+def set_level(scene, value):
+    """All lights you see to this brightness: each light × 2^(value - its level), so they keep their ratio."""
+    done = set()   # lights sharing one data block: change it once
+    for obj in scene_lights(scene):
+        factor = 2.0 ** (value - _level_of(obj))
+        if abs(factor - 1.0) > 1e-6 and obj.data.name not in done:
+            obj.data.energy *= factor
+        done.add(obj.data.name)
+        obj[LEVEL_KEY] = value
 
 
 # Getters/setters for the light orbit (STUDIO_Settings) ---------------------------

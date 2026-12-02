@@ -394,6 +394,21 @@ def environment_tab():
     check("haze off removes it", scene.world.node_tree.nodes.get(env.HAZE_NODE) is None)
     created = api.light_setup(mod("studio.lights").BUILTIN_PRESETS["3-Point"])
     key, fill = created[0], created[1]
+    lt = mod("studio.lights")
+    ratio = key.data.energy / fill.data.energy
+    rs.light_level = 1.0
+    check("All Lights +1 EV: twice as bright, same ratio", abs(rs.light_level - 1.0) < 1e-3
+          and abs(key.data.energy / fill.data.energy - ratio) < 1e-6)
+    check("light slot keeps the power without the slider", api.light_slot(5, name="Slot Test") == "Slot Test"
+          and abs(lt.slots()[4]["lights"][0]["power"] - 1.0) < 0.01)
+    created = api.light_setup(lt.BUILTIN_PRESETS["High Key"], save=False)
+    check("preset switch keeps the brightness, no type change in place", abs(rs.light_level - 1.0) < 1e-3
+          and all(o.data.type == 'AREA' for o in created))
+    lt.clear_slot(5)
+    check("slot emptied", lt.slots()[4] is None)
+    rs.light_level = 0.0
+    created = api.light_setup(lt.BUILTIN_PRESETS["3-Point"], save=False)
+    key, fill = created[0], created[1]
     env.toggle_solo(scene, key)
     check("solo: only this light renders", not key.hide_render and all(o.hide_render for o in created[1:]))
     env.toggle_solo(scene, key)

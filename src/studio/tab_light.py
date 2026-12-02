@@ -95,6 +95,80 @@ class STUDIO_OT_light_preset(Operator):
         return {'FINISHED'}
 
 
+class STUDIO_OT_light_slot(Operator):
+    bl_idname = "studio.light_slot"
+    bl_label = "Light Preset"
+    bl_options = {'UNDO', 'INTERNAL'}
+
+    index: IntProperty(min=1, max=lights.SLOTS, options={'HIDDEN', 'SKIP_SAVE'})
+    action: StringProperty(default="APPLY", options={'HIDDEN', 'SKIP_SAVE'})   # APPLY / SAVE / CLEAR
+    name: StringProperty(name="Name", options={'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, context, properties):
+        spec = lights.slots()[properties.index - 1]
+        if properties.action == "SAVE":
+            return ("Save the lights of the scene in slot %d" % properties.index
+                    + (" (replaces %s)" % spec["name"] if spec else ""))
+        if properties.action == "CLEAR":
+            return "Empty slot %d (the lights in the scene stay)" % properties.index
+        if spec is None:
+            return ("Empty: set up the lights (yourself or with Claude, e.g. from a reference photo), "
+                    "then click here to keep them in slot %d" % properties.index)
+        return "%s: %d lights. Replaces the lights of the previous preset, your own lights stay" % (
+            spec["name"], len(spec.get("lights", [])))
+
+    def invoke(self, context, event):
+        spec = lights.slots()[self.index - 1]
+        if self.action == "APPLY" and spec is None:
+            self.action = "SAVE"
+        if self.action == "SAVE":
+            if not lights.setup_lights(context.scene):
+                self.report({'ERROR'}, "No lights in the scene yet: add some first (or ask Claude)")
+                return {'CANCELLED'}
+            self.name = (spec or {}).get("name") or current_preset(context.scene) or "Preset %d" % self.index
+            return context.window_manager.invoke_props_dialog(self, title="Light Preset %d" % self.index)
+        if self.action == "CLEAR":
+            return context.window_manager.invoke_confirm(self, event, title="Empty slot %d?" % self.index)
+        return self.execute(context)
+
+    def execute(self, context):
+        scene = context.scene
+        rs = scene.studio
+        if self.action == "SAVE":
+            name = self.name.strip() or "Preset %d" % self.index
+            spec = _report_value_error(self, lambda: lights.setup_from_scene(scene, rs.light_orbit_target, name))
+            if spec is None:
+                return {'CANCELLED'}
+            lights.save_slot(self.index, spec)
+            for obj in lights.setup_lights(scene):
+                obj[lights.PRESET_KEY] = name
+            self.report({'INFO'}, "Slot %d: %s" % (self.index, name))
+            return {'FINISHED'}
+        if self.action == "CLEAR":
+            lights.clear_slot(self.index)
+            return {'FINISHED'}
+        spec = lights.slots()[self.index - 1]
+        if spec is None:
+            return {'CANCELLED'}
+        created = _report_value_error(self, lambda: lights.apply_setup(scene, rs.light_orbit_target, spec))
+        if not created:
+            return {'CANCELLED'}
+        rs.active_light = created[0]
+        return {'FINISHED'}
+
+
+class STUDIO_OT_light_level_reset(Operator):
+    bl_idname = "studio.light_level_reset"
+    bl_label = "Reset Brightness"
+    bl_description = "All lights back to the brightness of their preset (0 EV)"
+    bl_options = {'UNDO', 'INTERNAL'}
+
+    def execute(self, context):
+        lights.set_level(context.scene, 0.0)
+        return {'FINISHED'}
+
+
 class STUDIO_OT_light_preset_save(Operator):
     bl_idname = "studio.light_preset_save"
     bl_label = "Save Light Setup"
@@ -372,13 +446,7 @@ class STUDIO_PT_light_settings(Panel):
         scene = context.scene
         box = layout.box()
         box.label(text="All Lights (%d)" % len(lights.scene_lights(scene)), icon='LIGHT')
-        row = box.row(align=True)
-        split = row.split(factor=0.3, align=True)
-        split.label(text="Power")
-        sub = split.row(align=True)
-        for factor in (0.5, 0.8, 1.25, 2.0):
-            op = sub.operator(STUDIO_OT_lights_adjust.bl_idname, text="×%g" % factor)
-            op.what, op.value = "POWER", factor
+        box.prop(scene.studio, "light_level", slider=True)
         row = box.row(align=True)
         split = row.split(factor=0.3, align=True)
         split.label(text="Shadows")
@@ -460,6 +528,105 @@ class STUDIO_MT_light_presets(Menu):
                                 icon='CHECKMARK' if name == current else 'BLANK1').name = name
 
 
+class STUDIO_MT_light_more(Menu):
+    """Behind the five slots: templates, light presets saved by name, save these lights by name."""
+    bl_idname = "STUDIO_MT_light_more"
+    bl_label = "More Light Presets"
+
+    def draw(self, context):
+        layout = self.layout
+        current = current_preset(context.scene)
+        for name in list(lights.BUILTIN_PRESETS) + sorted(lights.saved_presets()):
+            layout.operator(STUDIO_OT_light_preset.bl_idname, text=name, translate=False,
+                            icon='CHECKMARK' if name == current else 'BLANK1').name = name
+        layout.separator()
+        layout.operator(STUDIO_OT_light_preset_save.bl_idname, text="Save These Lights by Name …", icon='ADD')
+        if current and current in lights.saved_presets():
+            layout.operator(STUDIO_OT_light_preset_delete.bl_idname, text="Delete %s" % current,
+                            icon='TRASH', translate=False).name = current
+
+
+class STUDIO_MT_light_slot_edit(Menu):
+    """Save the lights in a slot or empty one."""
+    bl_idname = "STUDIO_MT_light_slot_edit"
+    bl_label = "Light Preset Slots"
+
+    def draw(self, context):
+        layout = self.layout
+        found = lights.slots()
+        layout.label(text="Keep these lights in")
+        for i, spec in enumerate(found, 1):
+            op = layout.operator(STUDIO_OT_light_slot.bl_idname, translate=False, icon='IMPORT',
+                                 text="%d  %s" % (i, spec["name"] if spec else "(empty)"))
+            op.index, op.action = i, "SAVE"
+        if any(found):
+            layout.separator()
+            for i, spec in enumerate(found, 1):
+                if spec:
+                    op = layout.operator(STUDIO_OT_light_slot.bl_idname, text="Empty %d  %s" % (i, spec["name"]),
+                                         icon='TRASH', translate=False)
+                    op.index, op.action = i, "CLEAR"
+
+
+def draw_light_presets(layout, scene):
+    """The five light presets as buttons (empty ones save the lights you have), then the brightness of all."""
+    box = layout.box()
+    current = current_preset(scene)
+    head = box.row(align=True)
+    head.label(text="Light Presets", icon='LIGHT')
+    head.menu(STUDIO_MT_light_slot_edit.bl_idname, text="", icon='FILE_TICK')
+    head.menu(STUDIO_MT_light_more.bl_idname, text="", icon='DOWNARROW_HLT')
+    grid = box.grid_flow(row_major=True, columns=lights.SLOTS, even_columns=True, align=True)
+    grid.scale_y = 1.3
+    for i, spec in enumerate(lights.slots(), 1):
+        cell = grid.row(align=True)
+        if spec:
+            op = cell.operator(STUDIO_OT_light_slot.bl_idname, text=spec["name"], translate=False,
+                               depress=spec["name"] == current)
+        else:
+            cell.active = False
+            op = cell.operator(STUDIO_OT_light_slot.bl_idname, text=str(i), icon='ADD')
+        op.index, op.action = i, "APPLY"
+    if lights.scene_lights(scene):
+        row = box.row(align=True)
+        row.prop(scene.studio, "light_level", slider=True)
+        if abs(lights.get_level(scene)) > 1e-3:
+            row.operator(STUDIO_OT_light_level_reset.bl_idname, text="", icon='LOOP_BACK')
+
+
+def draw_scene_presets(layout, scene):
+    """Whole scene (lights, World, backdrop, look): its own section, closed, apart from the light presets."""
+    from . import environment
+    box, head, is_open = section(layout, "scene_presets", "Scene Presets", 'SCENE_DATA', default_open=False)
+    current = scene.studio.scene_preset
+    if current:
+        sub = head.row(align=True)
+        sub.active = False
+        sub.label(text=current, translate=False)
+    head.operator(env_ui.STUDIO_OT_scene_preset_save.bl_idname, text="", icon='ADD')
+    if not is_open:
+        return
+    note = box.row()
+    note.active = False
+    note.label(text="Lights, World, backdrop and look together")
+    grid = box.grid_flow(row_major=True, columns=2, even_columns=True, align=True)
+    for name in environment.BUILTIN_SCENES:
+        grid.operator(env_ui.STUDIO_OT_scene_preset.bl_idname, text=name, translate=False,
+                      depress=name == current).name = name
+    mine = sorted(environment.saved_scenes())
+    if mine:
+        sub = box.row()
+        sub.active = False
+        sub.label(text="Mine")
+        grid = box.grid_flow(row_major=True, columns=2, even_columns=True, align=True)
+        for name in mine:
+            grid.operator(env_ui.STUDIO_OT_scene_preset.bl_idname, text=name, translate=False,
+                          depress=name == current).name = name
+        if current in mine:
+            box.operator(env_ui.STUDIO_OT_scene_preset_delete.bl_idname, text="Delete %s" % current,
+                         icon='TRASH', translate=False).name = current
+
+
 class STUDIO_MT_hdris(Menu):
     bl_idname = "STUDIO_MT_hdris"
     bl_label = "Environment"
@@ -502,6 +669,9 @@ class STUDIO_PT_lighting(_SidebarPanel, Panel):
         light_ui.draw_head(layout, scene, STUDIO_PT_light_settings.__name__)
         light_ui.draw_setup_hint(layout, scene)       # files from before: lights per camera
 
+        # The five light presets (filled by you, e.g. with Claude from reference photos) and All Lights
+        draw_light_presets(layout, scene)
+
         # The open light, always here: how a click on the product places it, and its few values
         light_ui.draw_open_light(layout, context)
 
@@ -542,6 +712,8 @@ class STUDIO_PT_lighting(_SidebarPanel, Panel):
             if rs.world_mode == 'STUDIO' and path:
                 col.prop(rs, "world_rotation")
             env_ui.draw_world_extras(col, scene, sun=rs.world_mode == 'IMAGE')
+
+        draw_scene_presets(layout, scene)
 
 
 def _draw_world(box, scene, rs):

@@ -131,6 +131,40 @@ def light_setup(spec, scene=None, save=True):
     return created
 
 
+def light_slot(index, spec=None, name=None, scene=None):
+    """Fills one of the five light presets of the Light tab (1-5, in every blend file). With spec (dict or JSON,
+    as for light_setup): applies it and keeps it there. Without: keeps the lights of the scene there, named
+    name. Returns the preset's name."""
+    scene = scene or bpy.context.scene
+    target = scene.studio.light_orbit_target
+    if spec is not None:
+        parsed = lights.parse_setup(extract_json(spec))
+        if name:
+            parsed["name"] = name
+        created = lights.apply_setup(scene, target, parsed)
+        if created:
+            scene.studio.active_light = created[0]
+        return lights.save_slot(index, parsed)
+    name = name or "Preset %d" % index
+    saved = lights.save_slot(index, lights.setup_from_scene(scene, target, name))
+    for obj in lights.setup_lights(scene):
+        obj[lights.PRESET_KEY] = saved
+    return saved
+
+
+def light_slots():
+    """The five light presets: [name or None, …]."""
+    return [spec["name"] if spec else None for spec in lights.slots()]
+
+
+def light_brightness(ev=None, scene=None):
+    """All lights brighter or darker together in EV (+1 = twice), keeping their ratio. Returns the level."""
+    scene = scene or bpy.context.scene
+    if ev is not None:
+        lights.set_level(scene, float(ev))
+    return lights.get_level(scene)
+
+
 def hdri_setup(spec, scene=None):
     """Generates an HDRI file from a world setup, uses it and returns its path."""
     scene = scene or bpy.context.scene

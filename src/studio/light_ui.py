@@ -314,8 +314,7 @@ class STUDIO_MT_environment(Menu):
 
 def draw_head(layout, scene, settings):
     """With light sets: [camera ▾ (templates, saved sets, from another camera, whole scene)] [A] [B] [−] [+]
-    [settings]. Before: [presets ▾] [A] [B] … [+ save scene] [settings]."""
-    rs = scene.studio
+    [settings]. Before: [A] [B] … [settings] (the presets are buttons below the head)."""
     if lightsets.enabled(scene):
         row = layout.row(align=True)
         row.scale_y = 1.2
@@ -334,15 +333,21 @@ def draw_head(layout, scene, settings):
         row.operator(STUDIO_OT_look_add.bl_idname, text="", icon='ADD')
         row.popover(settings, text="", icon='PREFERENCES')
         return
+    # Presets are buttons below (light presets, scene presets): the head only has the looks A / B
     row = layout.row(align=True)
     row.scale_y = 1.2
-    row.menu(STUDIO_MT_environment.bl_idname, text=rs.scene_preset or "Preset", icon='PRESET')
     current = looks.active(scene)
-    for index, name in enumerate(looks.names(scene)):
+    found = looks.names(scene)
+    if not found:
+        row.operator(STUDIO_OT_look_add.bl_idname, text="Compare Looks (A / B)", icon='DUPLICATE')
+    for index, name in enumerate(found):
         sub = row.row(align=True)
         sub.ui_units_x = 1.4
-        sub.operator(STUDIO_OT_look_switch.bl_idname, text=name, depress=index == current).index = index
-    row.operator(env_ui.STUDIO_OT_scene_preset_save.bl_idname, text="", icon='ADD')
+        sub.operator(STUDIO_OT_look_switch.bl_idname, text=name, depress=index == current,
+                     translate=False).index = index
+    if found:
+        row.operator(STUDIO_OT_look_remove.bl_idname, text="", icon='REMOVE')
+        row.operator(STUDIO_OT_look_add.bl_idname, text="", icon='ADD')
     row.popover(settings, text="", icon='PREFERENCES')
 
 
