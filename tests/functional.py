@@ -400,7 +400,7 @@ def environment_tab():
     check("All Lights +1 EV: twice as bright, same ratio", abs(rs.light_level - 1.0) < 1e-3
           and abs(key.data.energy / fill.data.energy - ratio) < 1e-6)
     check("light slot keeps the power without the slider", api.light_slot(5, name="Slot Test") == "Slot Test"
-          and abs(lt.slots()[4]["lights"][0]["power"] - 1.0) < 0.01)
+          and abs(max(i["power"] for i in lt.slots()[4]["lights"]) - 1.0) < 0.01)
     created = api.light_setup(lt.BUILTIN_PRESETS["High Key"], save=False)
     check("preset switch keeps the brightness, no type change in place", abs(rs.light_level - 1.0) < 1e-3
           and all(o.data.type == 'AREA' for o in created))
